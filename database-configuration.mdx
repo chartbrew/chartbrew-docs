@@ -22,7 +22,7 @@ As an alternative to MySQL, Chartbrew now supports PostgreSQL. After you [downlo
 The environment variables below need to be set in the `.env` file in the root folder. If the file is not there, create it yourself and use the `.env-template` file as a guide.
 
 ```sh
-### PRODUCTION
+### ALL ENVIRONMENTS
 
 CB_DB_NAME= # Database name
 CB_DB_USERNAME= # Database username
@@ -32,15 +32,4 @@ CB_DB_PORT= # The port on which your database server runs
 CB_DB_DIALECT= # 'mysql' or `postgres`
 # If your database requires an SSL connection
 CB_DB_CERT= # String format of the certificate 
-
-### DEVELOPMENT
-
-CB_DB_NAME_DEV= # Database name
-CB_DB_USERNAME_DEV= # Database username
-CB_DB_PASSWORD_DEV= # Database password
-CB_DB_HOST_DEV= # Database host
-CB_DB_PORT_DEV= # The port on which your database server runs
-CB_DB_DIALECT_DEV= # 'mysql' or `postgres`
-# If your database requires an SSL connection
-CB_DB_CERT_DEV= # String format of the certificate 
 ```

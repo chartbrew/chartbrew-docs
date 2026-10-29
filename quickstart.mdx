@@ -39,10 +39,20 @@ cd chartbrew && npm run setup
 
 All the environment variables that need to be set are found in the `.env-template` file in the root folder of the project. If you ran the setup above, you should already have a `.env` file there as well. If not, copy the template file and rename it `.env`.
 
-Make sure you fill out the `production` and `development` sections accordingly.
+Use the original variable names in every environment. Set your local database and Redis connection values. Keep the default local client and API URLs unless you use different ports.
 
 [See the full list of variables here](/environment-variables)
 
+
+### Generate the encryption key
+
+Generate a key and save it as `CB_ENCRYPTION_KEY` in `.env`:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Keep this key when you restart or update the application so that saved credentials remain readable.
 
 ### Run the project locally
 
