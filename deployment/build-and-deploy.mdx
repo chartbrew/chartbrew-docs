@@ -1,89 +1,107 @@
 ---
-
-title: 'Build and Deploy'
-description: 'Learn how to build and deploy your own version of Chartbrew'
-canonicalUrl: https://docs.chartbrew.com/deployment/
-
-meta: 
-    - property: og:url
-      content: https://docs.chartbrew.com/deployment/
-
+title: 'Deploy from source'
+sidebarTitle: 'From source'
+description: 'Build the Chartbrew client and run the production API on a Linux server.'
 ---
 
-<Note>
-With time, this guide will be updated with more ways of deploying. Any PR is welcome!
-</Note>
+Use this guide for a new installation on a Linux server. For an existing v5 installation, use the [migration guide](/migrations/migrate-to-v6).
 
-## Building the app
+## Prerequisites
 
-Follow the [Getting Started](/quickstart) guide to set up the project somewhere on your server.
+- Git, npm, and Node.js 22.23.4 or later in the Node.js 22 series. The repository's `.nvmrc` selects the project version.
+- A MySQL or PostgreSQL database and a user that can create and change tables. See [Database configuration](/database-configuration).
+- Redis, reachable from the API.
+- Permission to install Chromium system dependencies for chart image rendering.
 
-Please note that you have to set all the production environment variables in this case.
+Run Chartbrew as a dedicated operating-system user. Use that same user to install dependencies and run the application.
 
-Keep in mind that the tools used in this guide are used as an example but they work really well. There might be multiple other tools that you can use, so feel free to do so if you wish.
+For existing installations, update Node.js to include the [October 2026 security fixes](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases). Run `nvm install` and `nvm use` from the updated repository root, then restart the API and worker processes with the updated Node.js executable. Updating `.nvmrc` alone does not update a running process.
 
-## Serving the app
+## 1. Get the release
 
-This guide is tried and tested with Ubuntu. The settings should be the same on all operating systems, but some of the files and commands may vary.
+Replace `YOUR_RELEASE_TAG` with the tag you want to install from [Chartbrew releases](https://github.com/chartbrew/chartbrew/releases).
 
-### Backend
+```sh
+git clone https://github.com/chartbrew/chartbrew.git
+cd chartbrew
+git checkout YOUR_RELEASE_TAG
+npm run setup
+```
 
-The backend doesn't need to undergo a build process. You need the following things to make sure it can be served:
+The setup command installs dependencies and prepares `.env` and the client settings. The server install step also installs Chromium through Playwright. If that step fails, correct the reported system dependency or permission error, then run:
 
-- MySQL running
-- A database is created so that Chartbrew can use it (it must be empty if it wasn't used by Chartbrew before)
-- `npm install` ran in the server folder or `npm run setup` in the project root folder
-- Environment variables are set for Production (check `.env-template` in the root folder to see which)
+```sh
+npm --prefix server run install:playwright
+```
 
-Once all these are checked, we can either run `npm run start`, or use an external tool like [`pm2`](https://pm2.keymetrics.io) to monitor and manage Node apps better.
+## 2. Set production configuration
+
+Edit `.env` in the project root. Set the production values without the `_DEV` suffix.
+
+| Settings | Purpose |
+| --- | --- |
+| `CB_DB_*` | Connect to the Chartbrew database. Use `CB_DB_DIALECT=postgres` and port `5432` for PostgreSQL, or `mysql` and port `3306` for MySQL. |
+| `CB_REDIS_HOST`, `CB_REDIS_PORT`, `CB_REDIS_PASSWORD` | Connect to Redis. |
+| `CB_API_HOST`, `CB_API_PORT` | Set the API bind address and port. Use `127.0.0.1` and `4019` when a reverse proxy runs on the same server. |
+| `VITE_APP_CLIENT_HOST` | Set the public client URL, such as `https://charts.example.com`. |
+| `VITE_APP_API_HOST` | Set the public API URL, such as `https://charts-api.example.com`. |
+| `VITE_APP_CLIENT_PORT` | Set the local client port, such as `4018`. |
+
+### Generate the encryption key
+
+For a new installation, generate a key and copy it into `CB_ENCRYPTION_KEY`:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Keep this 64-character hexadecimal value in a secure backup. Do not regenerate it during upgrades. Replace the template's `CB_SECRET` placeholder with a separate random value for a new installation; keep the existing value for an upgrade.
+
+Set `CB_BULLMQ_USERNAME` and `CB_BULLMQ_PASSWORD` to protect the queue dashboard. If they are empty and `.env` is writable, startup fills them in automatically. See [Environment variables](/environment-variables) for SMTP and optional integrations.
+
+```sh
+chmod 600 .env
+```
+
+## 3. Build and prepare the database
+
+Run these commands from the project root:
+
+```sh
+npm --prefix client run build
+NODE_ENV=production npm --prefix server run db:migrate
+npm --prefix server run image:smoke
+```
+
+The client build is written to `client/dist`. The API runs directly from its source files. Stop if a command fails and correct the error before you start the services.
+
+Client environment values are included at build time. Never put passwords or server secrets in a `VITE_APP_*` variable. Rebuild the client whenever its public URLs change.
+
+## 4. Run with PM2
+
+This example uses [PM2](https://pm2.keymetrics.io/docs/usage/quick-start/) to keep one API process and one static client server running. From the project root:
 
 ```sh
 npm install -g pm2
-
-# starting the app in production
-cd chartbrew/server
-NODE_ENV=production pm2 start index.js --name "chartbrew-server"
+cd server
+NODE_ENV=production pm2 start index.js --name chartbrew-api
+cd ..
+pm2 serve client/dist 4018 --name chartbrew-client --spa
+pm2 save
+pm2 startup
 ```
 
-You can also start [pm2 as a cluster](https://pm2.keymetrics.io/docs/usage/cluster-mode/) to take advantage of your server's multi-threading capabilities and 0-downtime reloads. If you wish to do this, replace the last command above with:
+Run the system command printed by `pm2 startup` to enable startup after a reboot. The `--spa` option serves `index.html` for client routes. See PM2's [static server](https://pm2.keymetrics.io/docs/usage/expose/) and [startup instructions](https://pm2.keymetrics.io/docs/usage/startup/).
+
+Keep port `4018` private through your firewall. The API binds to the address set in `CB_API_HOST`. Configure [Domains and HTTPS](/deployment/deploy-with-apache) before you use the installation publicly.
+
+## 5. Check and maintain the services
 
 ```sh
-NODE_ENV=production pm2 start index.js --name "chartbrew-server" -i max
+pm2 status
+pm2 logs chartbrew-api --lines 100
 ```
 
-This will then run the server on the `port` specified in `server/settings.js`.
+Complete the [deployment checks](/deployment/overview#check-your-deployment). Back up the database, `.env`, and `server/uploads`.
 
-### Frontend
-
-The Frontend app needs to be built and then served using [pm2](https://pm2.keymetrics.io) like above.
-
-```sh
-# build the app
-cd chartbrew/client
-npm run build
-```
-
-Create the `pm2` configuration file:
-
-```sh
-vim app.config.json
-```
-
-```js
-{
-  apps : [
-    {
-      name: "cbc-client",
-      script: "npx",
-      interpreter: "none",
-      args: "serve -s dist -l 4018"
-    }
-  ]
-}
-```
-
-Ensure that the port number after `-l` is the same as the `VITE_APP_CLIENT_PORT` in your `.env` file.
-
-Now you can start the front-end app with `pm2 start app.config.json`
-
-Using the methods above, the app can be accessed on localhost. To serve it on a domain, check the deployment guides for different platforms in the sidebar.
+After a configuration change, restart the API with `pm2 restart chartbrew-api --update-env`. Rebuild the client if you changed a `VITE_APP_*` value. For an application upgrade, stop the API, back up the data, select the release, install dependencies, build, migrate, and restart. Follow the release's migration notes.

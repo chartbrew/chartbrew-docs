@@ -1,96 +1,221 @@
 ---
-title: 'Deploy with Apache'
-description: 'Learn how to serve Chartbrew on a domain with Apache'
-canonicalUrl: https://docs.chartbrew.com/deployment/deploy-with-apache/
-
-meta: 
-    - property: og:url
-      content: https://docs.chartbrew.com/deployment/deploy-with-apache/
-
+title: 'Domains and HTTPS'
+description: 'Serve the Chartbrew client and API through HTTPS with Apache, Nginx, or Caddy.'
 ---
 
-<Note>
-Before starting, ensure you have built Chartbrew using the guide [Build and deploy](/deployment/build-and-deploy/).
-</Note>
+Chartbrew uses two public addresses: one for the client and one for the API. Choose Apache, Nginx, or Caddy on the same Linux server as Chartbrew. Run only one of these proxies on ports `80` and `443`. If your provider manages the proxy and certificates, apply the same URL settings through its controls.
 
-## Install Apache
+## Before you start
 
-As you already guessed, you will need Apache for this one. Below is guide on how to install it on Ubuntu 22.04:
+- Complete the [Docker](/deployment/run-on-docker) or [source installation](/deployment/build-and-deploy).
+- Point DNS records for `charts.example.com` and `charts-api.example.com` to the server. Replace these names throughout this guide.
+- Allow incoming HTTP and HTTPS traffic on ports `80` and `443`. Keep application, database, and Redis ports private.
 
-* [Ubuntu 22.04](https://www.digitalocean.com/community/tutorials/how-to-install-the-apache-web-server-on-ubuntu-22-04)
+Set these production values before you build the client:
 
-## Set up VirtualHosts
-
-Create a new Apache configuration file for the Chartbrew site.
-
-```sh
-sudo vim /etc/apache2/sites-available/chartbrew.conf
+```dotenv
+VITE_APP_CLIENT_HOST=https://charts.example.com
+VITE_APP_API_HOST=https://charts-api.example.com
+VITE_APP_CLIENT_PORT=4018
 ```
 
-This configuration file will have everything necessary to serve the backend and frontend on your domains. Since both apps are already running on different ports, we will use a reverse proxy method to serve these on a domain.
+For a source installation, set `CB_API_HOST=127.0.0.1` and `CB_API_PORT=4019`. Inside Docker, keep `CB_API_HOST=0.0.0.0` and bind the published ports to the host's loopback address.
 
-```xml
-# /etc/apache2/sites-available/chartbrew.conf
+## Configure your web server
 
-### FRONTEND
-<VirtualHost *:80>
-    # Important! use your own domain here
-    ServerName  example.com  
+<Tabs>
+  <Tab title="Apache">
 
-    ProxyRequests off
-    <Proxy *>
-        Order deny,allow
-        Allow from all
-    </Proxy>
-    <Location />
-        ProxyPass http://localhost:4018/
-        ProxyPassReverse http://localhost:4018/
-    </Location>
-    <Location ~ "/chart/*">
-      Header always unset X-Frame-Options
-    </Location>
-    <Location ~ "/b/*">
-      Header always unset X-Frame-Options
-    </Location>
-</VirtualHost>
+Use Apache 2.4.47 or later for WebSocket upgrades through `mod_proxy_http`.
 
-### BACKEND
-<VirtualHost *:80>
-    # Important! use your own domain here
-    ServerName  api.example.com
+### Install and configure Apache
 
-    ProxyRequests off
-    <Proxy *>
-        Order deny,allow
-        Allow from all
-    </Proxy>
-    <Location />
-        ProxyPass http://localhost:4019/
-        ProxyPassReverse http://localhost:4019/
-    </Location>
-</VirtualHost>
-
-```
-
-Make sure you type your domain correctly and all the subdomains that you use are registered in your DNS configuration ([Cloudflare example](https://support.cloudflare.com/hc/en-us/articles/360019093151-Managing-DNS-records-in-Cloudflare)). Now activate the site and you will be able to access Chartbrew using your domain:
+On Ubuntu, install Apache and enable the proxy modules:
 
 ```sh
-sudo a2enmod proxy
-sudo a2enmod proxy_http
+sudo apt update
+sudo apt install apache2
+sudo a2enmod proxy proxy_http headers
+```
+
+Save this configuration as `/etc/apache2/sites-available/chartbrew.conf`:
+
+```apache
+<VirtualHost *:80>
+    ServerName charts.example.com
+    ProxyRequests Off
+    ProxyPreserveHost On
+    ProxyPass / http://127.0.0.1:4018/
+    ProxyPassReverse / http://127.0.0.1:4018/
+</VirtualHost>
+
+<VirtualHost *:80>
+    ServerName charts-api.example.com
+    ProxyRequests Off
+    ProxyPreserveHost On
+    ProxyPass /socket.io/ http://127.0.0.1:4019/socket.io/ upgrade=websocket
+    ProxyPassReverse /socket.io/ http://127.0.0.1:4019/socket.io/
+    ProxyPass / http://127.0.0.1:4019/
+    ProxyPassReverse / http://127.0.0.1:4019/
+</VirtualHost>
+```
+
+The Socket.IO rule must precede the general API rule. See Apache's [WebSocket upgrade support](https://httpd.apache.org/docs/2.4/mod/mod_proxy_http.html).
+
+Enable the site and check the configuration before reloading:
+
+```sh
 sudo a2ensite chartbrew
-sudo service apache2 reload
+sudo apache2ctl configtest
+sudo systemctl reload apache2
 ```
 
-If you're making your site public, it's strongly recommended that you enable `https` on it. Some providers offer that automatically, but in case that's not happening have a look at [Certbot](https://certbot.eff.org/instructions) as it's super simple to set up and it's free.
+### Enable HTTPS
 
-## Troubleshooting the Chart Embedding feature
+Follow the [Certbot instructions](https://certbot.eff.org/instructions) for Apache and your operating system. Once Certbot is installed, request certificates for both hostnames:
 
-A problem that might arrise with embedding charts on other website is to do with the `X-Frame-Options` header being set as `deny` by the server. If your charts can't load on other sites because of this problem make sure you add the following configuration to the `VirtualHost` that serves your frontend:
-
-```
-<Location ~ "/chart/*">
-  Header always unset X-Frame-Options
-</Location>
+```sh
+sudo certbot --apache -d charts.example.com -d charts-api.example.com
+sudo certbot renew --dry-run
 ```
 
-This is already added in the example above, but if you create new virtual hosts for `https`, for example, don't forget to add it there as well.
+Enable HTTP-to-HTTPS redirects. Check that the resulting HTTPS virtual hosts retain the client, API, and Socket.IO proxy rules.
+
+  </Tab>
+  <Tab title="Nginx">
+
+### Install and configure Nginx
+
+On Ubuntu, install Nginx:
+
+```sh
+sudo apt update
+sudo apt install nginx
+```
+
+Save this configuration as `/etc/nginx/sites-available/chartbrew`:
+
+```nginx
+map $http_upgrade $chartbrew_connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+server {
+    listen 80;
+    server_name charts.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:4018;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    server_name charts-api.example.com;
+    client_max_body_size 20m;
+
+    location / {
+        proxy_pass http://127.0.0.1:4019;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $chartbrew_connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+The `map` belongs in the Nginx `http` context. Ubuntu's default configuration includes `sites-enabled` there. If your installation uses a different layout, include this file from its `http` block.
+
+The API forwards WebSocket upgrade headers and disables response buffering for streamed responses. The proxy accepts request bodies up to 20 MB; Chartbrew still applies its own request limits. See the [Nginx WebSocket guide](https://nginx.org/en/docs/http/websocket.html).
+
+Enable the site, then check the configuration before reloading:
+
+```sh
+sudo ln -s /etc/nginx/sites-available/chartbrew /etc/nginx/sites-enabled/chartbrew
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+Create the symbolic link only once. When updating an existing site, edit the file, check it, and reload.
+
+### Enable HTTPS
+
+Follow the [Certbot instructions](https://certbot.eff.org/instructions) for Nginx and your operating system. Once Certbot and its Nginx plugin are installed, run:
+
+```sh
+sudo certbot --nginx -d charts.example.com -d charts-api.example.com
+sudo certbot renew --dry-run
+```
+
+Enable HTTP-to-HTTPS redirects. Check that the HTTPS server blocks retain the proxy headers, streaming settings, and request-size limit.
+
+  </Tab>
+  <Tab title="Caddy">
+
+### Install and configure Caddy
+
+Install Caddy with the [official package instructions](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) for your operating system. The Debian and Ubuntu packages include a `caddy` system service.
+
+Add these site blocks to `/etc/caddy/Caddyfile`. Keep any existing site blocks you still need:
+
+```caddyfile
+charts.example.com {
+    reverse_proxy 127.0.0.1:4018
+}
+
+charts-api.example.com {
+    reverse_proxy 127.0.0.1:4019
+}
+```
+
+Caddy's [reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) handles WebSocket upgrades and forwarded headers automatically. You do not need a separate Socket.IO rule.
+
+### Validate and enable HTTPS
+
+Check the configuration before reloading the running service:
+
+```sh
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl reload caddy
+sudo systemctl status caddy --no-pager
+```
+
+If the service is not running, use `sudo systemctl enable --now caddy` after validation instead of reloading it.
+
+Caddy obtains and renews certificates and redirects HTTP to HTTPS automatically for these public hostnames. Both DNS records must point to this server, ports `80` and `443` must be reachable, and Caddy must be able to write to its certificate storage. Do not add `http://` to the site names, because that disables automatic HTTPS for them. See [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https).
+
+If certificate setup fails, check the service logs:
+
+```sh
+sudo journalctl -u caddy --no-pager -n 100
+```
+
+  </Tab>
+</Tabs>
+
+## Apply URL changes
+
+Rebuild the client and restart the API if you changed the public URLs. For Docker, recreate the application container as described in the [Docker guide](/deployment/run-on-docker#change-configuration).
+
+## Check the public URLs
+
+Open the client through HTTPS and sign in. Refresh a chart and check that the browser calls the HTTPS API URL. Test a public report and an embedded chart.
+
+| Symptom | Check |
+| --- | --- |
+| Mixed-content error | `VITE_APP_API_HOST` must use HTTPS. Rebuild the client after changing it. |
+| `502 Bad Gateway` | Confirm that the client and API are running on the configured upstream ports. |
+| Real-time updates fail | Check the `/socket.io/` rule and WebSocket support in each proxy between the browser and API. |
+| `413 Request Entity Too Large` | Check the proxy request-size limit and the application limit. For Nginx, review `client_max_body_size`. |
+| A client URL returns `404` after refresh | The static server must fall back to `index.html` for application routes. |
+| Embedding is blocked | Inspect `X-Frame-Options` and the CSP `frame-ancestors` directive on the client response. |
+
+If your proxy adds a header that blocks embedding, change that rule only for the report or chart routes you intend to embed. Do not remove frame protection from the entire application. Also check the Chartbrew sharing policy and token used by the embed.

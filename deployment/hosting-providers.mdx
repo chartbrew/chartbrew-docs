@@ -1,0 +1,25 @@
+---
+title: 'Hosting providers'
+description: 'Find provider-specific setup instructions for Chartbrew.'
+---
+
+Choose your provider below. Each guide covers the provider setup and links to the shared deployment instructions.
+
+<CardGroup cols={2}>
+  <Card title="DigitalOcean" icon="cloud" href="/deployment/deploy-on-digitalocean">
+    Create a Droplet from the Chartbrew Marketplace image.
+  </Card>
+  <Card title="Heroku and Vercel" icon="cloud" href="/deployment/deploy-on-heroku-and-vercel">
+    Review the split deployment approach and the older tutorial.
+  </Card>
+  <Card title="Hostinger" icon="server" href="/deployment/deploy-on-hostinger">
+    Deploy from the Docker application catalog on a Hostinger VPS.
+  </Card>
+  <Card title="Render" icon="cloud" href="/deployment/deploy-on-render">
+    Plan separate API, client, database, and Redis services.
+  </Card>
+</CardGroup>
+
+Provider templates can install an older Chartbrew release. Check the installed version before you add production data. The Render and Heroku tutorials linked from these pages predate the current deployment guides.
+
+For another VPS provider, follow [Docker](/deployment/run-on-docker) or [From source](/deployment/build-and-deploy), then configure [Domains and HTTPS](/deployment/deploy-with-apache).

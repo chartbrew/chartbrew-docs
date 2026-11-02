@@ -1,82 +1,140 @@
 ---
-title: Run on Docker
-description: How to run Chartbrew on Docker
+title: 'Run with Docker'
+sidebarTitle: 'Docker'
+description: 'Run Chartbrew, PostgreSQL, and Redis with persistent storage using Docker Compose.'
 ---
 
-<Warning>
-The setup is not yet updated for PostgreSQL. Please [open a PR](https://github.com/chartbrew/chartbrew/compare) if you have a `docker-compose.yml` file that works for PostgreSQL.
-</Warning>
+This guide sets up a new installation with a published Chartbrew image, PostgreSQL, and Redis. It requires Docker Engine with the Compose plugin. See [Docker installation](https://docs.docker.com/engine/install/) for your operating system.
 
-## Using the docker image directly
+For an existing installation, keep its database, volumes, and encryption key. Follow the [migration guide](/migrations/migrate-to-v6) when upgrading from v5.
 
-A [Chartbrew docker image](https://hub.docker.com/r/razvanilin/chartbrew) is built whenever a new version is released.
+## 1. Create the configuration
 
-Before running the commands below, make sure you have a MySQL server already running and an empty database that Chartbrew can use. The database name should match the value of the `CB_DB_NAME` variable.
+Create a directory for your deployment and a `.env` file inside it. Select an exact image tag from the [Chartbrew image repository](https://hub.docker.com/r/razvanilin/chartbrew/tags).
 
-You will need a 32 bytes AES encryption key for the `CB_ENCRYPTION_KEY` variable. Run the following command to generate one:
-
-```sh
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```dotenv
+CHARTBREW_IMAGE=razvanilin/chartbrew:YOUR_RELEASE_TAG
+CB_DB_NAME=chartbrew
+CB_DB_USERNAME=chartbrew
+CB_DB_PASSWORD=REPLACE_WITH_A_RANDOM_PASSWORD
+CB_ENCRYPTION_KEY=REPLACE_WITH_A_64_CHARACTER_HEX_KEY
+CB_SECRET=REPLACE_WITH_A_SEPARATE_RANDOM_SECRET
+CB_BULLMQ_USERNAME=chartbrew
+CB_BULLMQ_PASSWORD=REPLACE_WITH_A_RANDOM_PASSWORD
+VITE_APP_CLIENT_HOST=https://charts.example.com
+VITE_APP_API_HOST=https://charts-api.example.com
 ```
 
-```sh
-docker pull razvanilin/chartbrew
+`CHARTBREW_IMAGE` is used by this Compose example to select the image. Replace every placeholder before you start. Generate an encryption key with `openssl rand -hex 32`. Run it again for each separate password or secret. Save these values securely and keep them during upgrades.
 
-docker run -p 4019:4019 -p 4018:4018 \
-  -e CB_ENCRYPTION_KEY=your_32_bytes_key \
-  -e CB_API_HOST=0.0.0.0 \
-  -e CB_API_PORT=4019 \
-  -e CB_DB_HOST=host.docker.internal \
-  -e CB_DB_PORT=3306 \
-  -e CB_DB_NAME=chartbrew \
-  -e CB_DB_USERNAME=root \
-  -e CB_DB_PASSWORD=password \
-  -e CB_REDIS_HOST=host.docker.internal \
-  -e CB_REDIS_PORT=6379 \
-  -e CB_REDIS_PASSWORD=password \
-  -e VITE_APP_CLIENT_HOST=http://localhost:4018 \
-  -e VITE_APP_CLIENT_PORT=4018 \
-  -e VITE_APP_API_HOST=http://localhost:4019 \
-  razvanilin/chartbrew
-```
-
-### Changing environment variables
-
-If you change any of the `VITE_APP_*` variables after the first run, **it's important** to build the client application again from inside the image. This is done by running the following command:
+The public URLs must be reachable from your browser. For a local-only test, use `http://localhost:4018` and `http://localhost:4019`. For a server, configure [Domains and HTTPS](/deployment/deploy-with-apache).
 
 ```sh
-# replace 'your_container_name' with the name of your docker container where Chartbrew is running
-
-docker exec -it -w /code/client your_container_name npm run build
+chmod 600 .env
 ```
 
-**Now let's analyse what is needed for the docker image to run properly**.
+## 2. Add the Compose file
 
-The `4019` port is used by the API and `4018` for the client app (UI). Feel free to map these to any other ports on your system (e.g `4523:4019`).
+Save this as `compose.yaml` beside `.env`:
 
-* `CB_ENCRYPTION_KEY` this string will be used to encrypt passwords and tokens. Use a secure 32 bytes string. [You can generate one here](/quickstart/#generate-the-encryption-key).
-* `CB_API_HOST` needs to point to the home address of the system. Usually for a docker image this is `0.0.0.0`.
-* `CB_DB_HOST` is the host of your database and determines how the application can reach it. `host.docker.internal` is used when you want the container to connect to a service on your host such as a database running on your server already.
-* `CB_DB_PORT` is the port number of your database.
-* `CB_DB_NAME` the name of the database (make sure the database exists before running the image).
-* `CB_DB_USERNAME` and `CB_DB_PASSWORD` are used for authentication with the DB.
-* `CB_REDIS_HOST`, `CB_REDIS_PORT`, and `CB_REDIS_PASSWORD` are used for the Redis queue.
-* `VITE_APP_CLIENT_HOST` is the address of the client application and is used by the client to be aware of its own address (not as important)
-* `VITE_APP_CLIENT_PORT` The port number where your client application will run from.
-* `VITE_APP_API_HOST` this is used for the client application to know where to make the API requests. This is the address of the API (backend).
+```yaml
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${CB_DB_NAME}
+      POSTGRES_USER: ${CB_DB_USERNAME}
+      POSTGRES_PASSWORD: ${CB_DB_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CB_DB_USERNAME} -d ${CB_DB_NAME}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
-If the setup fails in any way, please double-check that the environment variables are set correctly. Check that both API and Client apps are running, and if you can't get it running, please [open a new issue](https://github.com/chartbrew/chartbrew/issues/new) with as much info as you can share (logs, vars).
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
 
-## Using docker-compose
+  chartbrew:
+    image: ${CHARTBREW_IMAGE}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CB_API_HOST: 0.0.0.0
+      CB_API_PORT: 4019
+      CB_DB_HOST: db
+      CB_DB_PORT: 5432
+      CB_DB_DIALECT: postgres
+      CB_REDIS_HOST: redis
+      CB_REDIS_PORT: 6379
+      CB_REDIS_PASSWORD: ""
+      VITE_APP_CLIENT_PORT: 4018
+    ports:
+      - "127.0.0.1:4018:4018"
+      - "127.0.0.1:4019:4019"
+    volumes:
+      - uploads:/code/server/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
-If you want to use docker-compose, you can use the `docker-compose.yml` file from the root of the project as an example.
+volumes:
+  database:
+  redis:
+  uploads:
+```
 
-> [Go to the docker-compose.yml file](https://github.com/chartbrew/chartbrew/blob/master/docker-compose.yml)
+The database and Redis are only available inside the Compose network. Redis has no password in this example, so do not publish its port. The client and API ports bind to the host's loopback address for a reverse proxy on that host. If your proxy runs in another container, connect it to the same Docker network and use `chartbrew:4018` and `chartbrew:4019` as upstream addresses.
 
-The `docker-compose.yml` file is using the `.env` file to set the environment variables. Ensure you have the file in the root of the project and complete it with the required values. You can copy the `.env-template` file and check the [Environment variables](/environment-variables) section for more information.
+## 3. Start Chartbrew
 
-Once you have the `.env` file, you can run the following command to start the application:
+From the deployment directory:
 
 ```sh
-docker-compose up -d
+docker compose config --quiet
+docker compose pull
+docker compose up -d
+docker compose logs --tail=100 chartbrew
 ```
+
+Wait for database migrations and the client build to complete. A running container alone does not confirm that the API and client are ready.
+
+Open the configured client URL and complete the [deployment checks](/deployment/overview#check-your-deployment). You can also check the image renderer:
+
+```sh
+docker compose exec -w /code/server chartbrew npm run image:smoke
+```
+
+## Change configuration
+
+After editing `.env`, recreate the application container:
+
+```sh
+docker compose up -d --force-recreate chartbrew
+```
+
+The image's entrypoint rebuilds the client at startup with the supplied `VITE_APP_*` values. Wait for the build to finish, then reload the page. A restart alone does not apply changed Compose environment values.
+
+Add SMTP or integration settings to `.env` as needed. See [Environment variables](/environment-variables). Never put server secrets in `VITE_APP_*` variables because the browser receives them.
+
+## Other database and build options
+
+Chartbrew supports MySQL and PostgreSQL. To use an existing database, remove the `db` service and its `depends_on` entry, then set the database host, port, credentials, and dialect to match it. Use `mysql` for MySQL or `postgres` for PostgreSQL.
+
+To build from source, the repository includes [MySQL](https://github.com/chartbrew/chartbrew/blob/master/docker-compose.yml) and [PostgreSQL](https://github.com/chartbrew/chartbrew/blob/master/docker-compose-postgres.yml) examples. Select your release first, keep the complete checkout, and configure `.env`. Inside Docker, `localhost` refers to the current container; use service names such as `db` and `redis` for the bundled services.
+
+Before using those repository examples on a public server, remove the Redis port mapping, add persistent upload storage, and restrict the application ports as shown above. Setting `REDIS_PASSWORD` in the official Redis image's environment does not itself enable Redis authentication. Configure Redis authentication explicitly if your network requires it.
+
+## Back up and upgrade
+
+Back up the database with database-native tools, the uploads volume, and `.env`. Test your restore procedure. Do not run `docker compose down -v` unless you intend to delete the data volumes.
+
+For upgrades, stop the application, make a backup, select the new image tag, and follow the release's migration instructions. Keep the database image version unchanged during an application upgrade unless you also plan a database upgrade.

@@ -1,15 +1,17 @@
 ---
 title: 'Quickstart'
-description: 'Get your Chartbrew set up locally or in the cloud'
+description: 'Run Chartbrew locally for development.'
 ---
+
+Use this guide for local development. For a production installation, start with [Deployment overview](/deployment/overview).
 
 ## Prerequisites
 
-**NodeJS** v20+ <i>(use only even versions)</i>
+**Node.js** 22.23.4 or later in the Node.js 22 series. Use the repository’s `.nvmrc` to select the project version.
 
 **NPM**
 
-**MySQL** (v5+) or **PostgreSQL** (12.5+)
+**MySQL** or **PostgreSQL**, with a dedicated Chartbrew database. The repository includes Compose examples for MySQL 8.4 and PostgreSQL 16.
 
 **Redis** (v6+)
 
@@ -54,6 +56,16 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
 Keep this key when you restart or update the application so that saved credentials remain readable.
 
+### Prepare the database
+
+Development startup does not apply database migrations. From the project root, run:
+
+```sh
+NODE_ENV=development npm --prefix server run db:migrate
+```
+
+The server dependency installation also installs Chromium for chart images. If it fails, correct the reported error and run `npm --prefix server run install:playwright`.
+
 ### Run the project locally
 
 Open two terminals, one for front-end and the other for back-end.
@@ -74,6 +86,8 @@ Chartbrew uses queues to update datasets automatically and it uses [Redis](https
 
 [Find out how to set up Redis on various platforms here.](https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/).
 
+Open `http://localhost:4018` and create your first account.
+
 ## Tech stack
 
 **Backend**
@@ -89,12 +103,12 @@ Chartbrew uses queues to update datasets automatically and it uses [Redis](https
 
 * [ReactJS](https://reactjs.org/)
 * [Redux](https://redux.js.org/)
-* [NextUI](https://nextui.org/)
-* [ChartJs](https://www.chartjs.org/)
+* [HeroUI](https://www.heroui.com/)
+* [Apache ECharts](https://echarts.apache.org/)
 
 **Docs**
 
-* [Vitepress](https://github.com/vuejs/vitepress)
+* [Mintlify](https://www.mintlify.com/)
 
 ## Environment variables
 

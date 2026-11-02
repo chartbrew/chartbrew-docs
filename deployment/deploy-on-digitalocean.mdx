@@ -1,18 +1,36 @@
 ---
 title: 'Deploy on DigitalOcean'
-description: 'Learn how to deploy Chartbrew on DigitalOcean'
-canonicalUrl: https://docs.chartbrew.com/deployment/deploy-on-digitalocean/
-
-meta: 
-    - property: og:url
-      content: https://docs.chartbrew.com/deployment/deploy-on-digitalocean/
-
+sidebarTitle: 'DigitalOcean'
+description: 'Create a Chartbrew Droplet and check its production configuration.'
 ---
 
-Chartbrew can be deployed on DigitalOcean using the 1-click droplet from the marketplace. This allows you to quickly set up and run Chartbrew with minimal configuration.
+Use the [Chartbrew Marketplace image](https://marketplace.digitalocean.com/apps/chartbrew) to create a Droplet with Chartbrew installed.
 
-
-<a href="https://marketplace.digitalocean.com/apps/chartbrew?refcode=ad35bbba717a&action=deploy" target="_blank" rel="noopener noreferrer">
-  <img src="https://chartbrew-static.b-cdn.net/logos/do-btn-blue.png" alt="Deploy to DigitalOcean" height="40" noZoom />
+<a href="https://marketplace.digitalocean.com/apps/chartbrew?refcode=ad35bbba717a&action=deploy" target="_blank" rel="noopener noreferrer sponsored">
+  <img src="https://chartbrew-static.b-cdn.net/logos/do-btn-blue.png" alt="Deploy Chartbrew on DigitalOcean" height="40" noZoom />
 </a>
 
+This is an affiliate link. Chartbrew may earn a commission if you purchase a plan.
+
+## Create the Droplet
+
+1. Check the Chartbrew and operating-system versions listed in the Marketplace.
+2. Select **Create Chartbrew Droplet**, then choose your region, server size, and SSH access.
+3. Wait for the Droplet to start and follow the Marketplace's setup instructions.
+4. Record the installed version and keep a backup of its generated configuration and secrets.
+
+<Note>
+The Marketplace image can lag behind the current release. If it installs v5, use the [v5-to-v6 migration guide](/migrations/migrate-to-v6) before you add production data.
+</Note>
+
+## Configure and check Chartbrew
+
+Check database and Redis connectivity. Set the public client and API URLs, and configure SMTP if you need invitation or password-reset emails.
+
+Follow [Domains and HTTPS](/deployment/deploy-with-apache) for your domain. Use the service manager installed by the image; do not start a second copy of the API on the same port.
+
+Complete the [deployment checks](/deployment/overview#check-your-deployment). Back up the database, uploads, and configuration before updates.
+
+## Use a standard Droplet instead
+
+For control over the exact release and configuration, create a Linux Droplet and follow [Docker](/deployment/run-on-docker) or [From source](/deployment/build-and-deploy).

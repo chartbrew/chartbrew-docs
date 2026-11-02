@@ -1,14 +1,29 @@
 ---
 title: 'Deploy on Render'
-description: 'Learn how to deploy Chartbrew on Render'
-canonicalUrl: https://docs.chartbrew.com/deployment/deploy-on-render/
-
-meta: 
-    - property: og:url
-      content: https://docs.chartbrew.com/deployment/deploy-on-render/
-
+sidebarTitle: 'Render'
+description: 'Plan a Chartbrew deployment on Render and review the older setup tutorial.'
 ---
 
-Both the backend and the frontend can be deployed on Render. Check the tutorial below on how to set it up.
+A Render deployment needs a long-running API service, a static client site, a Chartbrew database, and Redis. Use the [source deployment guide](/deployment/build-and-deploy) for current build requirements and environment settings.
 
-* [Click here to read the full deployment guide for Render](https://chartbrew.com/blog/how-to-deploy-chartbrew-on-render/)
+## Plan the services
+
+| Component | Setup |
+| --- | --- |
+| API | Use a web service that stays running for scheduled jobs. Bind to `0.0.0.0` and set `CB_API_PORT` to the port required by the service. |
+| Client | Build `client/dist`, then serve it as a static site with a rewrite to `index.html` for client routes. |
+| Database | Configure PostgreSQL or MySQL with the separate `CB_DB_*` values. |
+| Redis | Configure `CB_REDIS_*` values for the queue connection, including TLS where required. |
+| Uploaded files | Attach persistent storage at the application's `server/uploads` path. |
+
+Keep the complete repository available during builds: the client and server use shared files outside their own directories. Install Chromium and its system dependencies for chart image rendering, then run the image smoke check from the source guide.
+
+Set the public client and API URLs before the client build. Configure secrets in the service environment and keep them across deployments. Apply database migrations once before you scale the API to multiple instances.
+
+See Render's [service types](https://render.com/docs/service-types), [persistent disks](https://render.com/docs/disks), and [WebSocket support](https://render.com/docs/websocket) for platform configuration.
+
+## Older tutorial
+
+The [original Render tutorial](https://chartbrew.com/blog/how-to-deploy-chartbrew-on-render/) is available for background. It predates the current guide and is not a verified v6 deployment procedure. Use the current Node.js requirements, Redis configuration, Chromium installation, and persistence settings above.
+
+After deployment, complete the [deployment checks](/deployment/overview#check-your-deployment). For a single-server alternative, use the [Docker guide](/deployment/run-on-docker).
