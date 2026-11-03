@@ -248,12 +248,16 @@
       "description": "Chartbrew Documentation - Learn how to automate your reporting with Chartbrew.",
       "og:description": "Chartbrew Documentation - Learn how to automate your reporting with Chartbrew.",
       "og:type": "website",
-      "og:image": "https://cdn2.chartbrew.com/banners/MainOG.png",
+      "og:image": "https://chartbrew-static.b-cdn.net/og_images/chartbrew-docs-start-building-light-a42d794d30dc957d.png",
+      "og:image:width": "1200",
+      "og:image:height": "630",
+      "og:image:alt": "Chartbrew docs. Start building. Blue and orange pixel artwork on a light background.",
       "og:url": "https://docs.chartbrew.com",
       "twitter:card": "summary_large_image",
       "twitter:title": "Chartbrew Docs",
       "twitter:description": "Chartbrew Documentation - Learn how to automate your reporting with Chartbrew.",
-      "twitter:image": "https://cdn2.chartbrew.com/banners/MainOG.png",
+      "twitter:image": "https://chartbrew-static.b-cdn.net/og_images/chartbrew-docs-start-building-light-a42d794d30dc957d.png",
+      "twitter:image:alt": "Chartbrew docs. Start building. Blue and orange pixel artwork on a light background.",
       "twitter:site": "@chartbrew"
     },
     "indexing": "navigable"
