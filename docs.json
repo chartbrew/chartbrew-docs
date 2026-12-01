@@ -48,7 +48,8 @@
               "integrations/google-analytics",
               "integrations/webhooks",
               "integrations/slack",
-              "integrations/mcp"
+              "integrations/mcp",
+              "integrations/single-sign-on"
             ]
           },
           {
